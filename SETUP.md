@@ -201,6 +201,60 @@ makensis -VERSION
 
 If all of the above print versions, the environment is ready for **Linux + Windows** builds.
 
+## 9. Screenshots on KDE Wayland
+
+Capturing an app window on the reference machine (KDE Plasma on **Wayland**) is a small
+challenge: GTK/Tauri apps run as **native Wayland clients**, so X11 tools can neither see nor
+control them, and KWin exposes no D-Bus window-activation method. Tools and a working recipe:
+
+### Install
+
+```bash
+sudo apt install -y xdotool ffmpeg
+# spectacle ships with Kubuntu (package kde-spectacle); if missing:
+sudo apt install -y kde-spectacle
+```
+
+- `spectacle` — KDE screenshot tool (preinstalled on Kubuntu).
+- `xdotool` — finds/raises/activates windows and synthesizes keystrokes (X11/XWayland only).
+- `ffmpeg` — crops a full-screen capture down to a window rectangle.
+
+### Gotchas
+
+- A normally launched app is a Wayland client → **invisible to `xdotool`/`wmctrl`**. Launch it
+  with `GDK_BACKEND=x11` to get an XWayland client that X tools can manipulate:
+
+  ```bash
+  GDK_BACKEND=x11 ./src-tauri/target/release/demo &
+  WID=$(xdotool search --name "Demo" | head -1)
+  xdotool windowraise "$WID"; xdotool windowactivate "$WID"
+  ```
+
+- Synthetic **keyboard** events (`xdotool key …`) are delivered fine; the first injection may
+  make KDE pop a "Remote Control — control input devices" permission dialog (click **OK**).
+- Synthetic **mouse** events do not reliably move the real Wayland pointer, so
+  `xdotool mousemove/click` is unreliable for reaching app UI.
+
+### Recipe for a window-only shot
+
+1. `spectacle` modes: `-f` full screen, `-a` KWin's active window, `-u` window under the real
+   cursor; add `-b -n -o out.png` for a background, silent capture.
+2. `spectacle -a` follows KWin's *active* window; raising/activating an XWayland window with
+   xdotool does not always make it the KWin-active window. Prefer either:
+   - the real cursor over the window + `spectacle -u`, or
+   - a full-screen capture + ffmpeg crop, using `xdotool getwindowgeometry "$WID"`
+     (add the `_NET_FRAME_EXTENTS` top ≈ 28 px for the title bar):
+
+   ```bash
+   DISPLAY=:0 spectacle -f -b -n -o full.png
+   ffmpeg -i full.png -vf "crop=800:628:880:379" window.png
+   ```
+3. To capture an interactive state (e.g. after pressing a button), use a delayed capture
+   (`spectacle -d <ms>`, or `sleep N && spectacle …`) and click during the delay — a human
+   clicking is the only reliable way to both raise the window and press its buttons.
+
+The repo's `screenshot.png` (root) was produced this way on 2026-12-07.
+
 ---
 
 ## Out of scope (future targets)
